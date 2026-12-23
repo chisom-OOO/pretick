@@ -86,6 +86,6 @@ The bundled weights are our own (79.43% test accuracy, three epochs). Raw benchm
 
 Please also cite the model it runs, [DeepLOB](https://doi.org/10.1109/TSP.2019.2907260), and the data, [FI-2010](https://doi.org/10.1002/for.2543) (CC BY 4.0).
 
-Related work worth knowing: [continual-inference](https://github.com/LukasHedegaard/continual-inference) and [StreamiNNC](https://doi.org/10.1609/aaai.v39i17.33958) stream convolutions, [Zegers and Van hamme](https://arxiv.org/abs/2009.00551) stagger LSTM states, and [RESYNC](https://arxiv.org/abs/2611.16523) gives approximate answers for a wider range of models.
+Related work worth knowing: [continual-inference](https://github.com/LukasHedegaard/continual-inference) and [StreamiNNC](https://doi.org/10.1609/aaai.v39i17.33958) stream convolutions, [Zegers and Van hamme](https://arxiv.org/abs/2009.00551) stagger LSTM states, and [RESYNC](https://arxiv.org/abs/2611.16523) gives approximate answers for a wider range of models. [LightTrader](https://doi.org/10.1109/HPCA56546.2023.10070930) and [deeplob-fpga](https://github.com/Rafi-1410/deeplob-fpga) run DeepLOB-style models on special hardware, and [inference-optimization](https://github.com/jakubkuceradev/inference-optimization) gets a much smaller model to 5.6 µs on a CPU.
 
 MIT licence.
