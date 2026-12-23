@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use pretick, please cite it, and cite the DeepLOB paper it builds on."
+title: "pretick: bit-identical streaming inference for DeepLOB"
+type: software
+authors:
+  - family-names: Obidimalor
+    given-names: Chisom
+version: 0.1.0
+date-released: 2026-12-23
+license: MIT
+repository-code: "https://github.com/chisom-OOO/pretick"
+keywords: [limit order book, DeepLOB, streaming inference, low latency, high-frequency trading]
+references:
+  - type: article
+    title: "DeepLOB: Deep Convolutional Neural Networks for Limit Order Books"
+    authors:
+      - { family-names: Zhang, given-names: Zihao }
+      - { family-names: Zohren, given-names: Stefan }
+      - { family-names: Roberts, given-names: Stephen }
+    journal: IEEE Transactions on Signal Processing
+    volume: 67
+    issue: 11
+    start: 3001
+    end: 3012
+    year: 2019
+    doi: 10.1109/TSP.2019.2907260

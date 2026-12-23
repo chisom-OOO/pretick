@@ -1,0 +1,98 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[a4paper,margin=19mm,columnsep=7mm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,graphicx,xcolor}
+\usepackage[colorlinks,allcolors=blue!55!black]{hyperref}
+\input{numbers}
+\newcommand{\us}{\,\textmu s}
+\usepackage{textcomp}
+\title{\vspace{-8mm}Answering Before the Tick:\\Bit-Identical Streaming Inference for DeepLOB}
+\author{Chisom Obidimalor}
+\date{December 2026\quad(draft)}
+\begin{document}\maketitle
+\begin{abstract}\noindent
+DeepLOB predicts short-term price moves from the last 100 states of a limit order book. In use it is run on a sliding window, so almost all of its arithmetic is repeated at every update. We split the network's computation graph by one question: which operations depend on the row that has just arrived? For DeepLOB the answer is 0.29 million of 35.1 million multiply-adds, or 0.8\%. Everything else is done in the gap before the tick, including the LSTM, which restarts from zero in every window and so cannot be cached in the usual way. The resulting C++ engine answers \TickMed\us{} after a tick (median, one core), against \OrtMed\us{} for ONNX Runtime and \PtMed\us{} for PyTorch. Outputs are bit-for-bit equal to a full-window pass on all \Preds{} FI-2010 test windows, using the original authors' released weights. No retraining or approximation is involved.
+\end{abstract}
+
+\section{Introduction}
+DeepLOB \cite{deeplob} is a standard baseline for predicting the direction of the mid-price from limit order book data. Recent work on order-book models has turned to inference time. Schaurecker et al.\ \cite{history} time several models on one CPU thread, report a median of 3.5\,ms for DeepLOB, and name the benchmarking of full online pipelines as future work. Hedges \cite{frontier} relates accuracy to inference compute and proposes a faster architecture. Both time a complete forward pass over a fixed window.
+
+A live system does not see independent windows. It sees one new row, and 99 rows it has already processed. This paper keeps DeepLOB and its weights exactly as they are and changes only when the arithmetic is done. The contributions are:
+\begin{itemize}\setlength\itemsep{0pt}
+\item an operation-level split of DeepLOB into work that depends on the newest row and work that does not, including window-edge padding and the LSTM (Section~\ref{sec:split});
+\item an order for the early work, so that a burst of ticks delays the least urgent part first (Section~\ref{sec:order});
+\item an open-source engine whose outputs are tested for bit equality with a full pass, with a browser version that runs the same test live.
+\end{itemize}
+
+\section{What has to wait for the tick}\label{sec:split}
+Let $x_n\in\mathbb{R}^{40}$ be the row that arrives at tick $n$. The network reads rows $n-99,\dots,n$.
+
+\paragraph{Convolutions.} The three convolutional blocks use no padding in time, so each output row depends on a fixed set of input rows and is the same in every window that contains it. One new input row creates one new output row per layer. This is the well-known basis of streaming convolution \cite{cin,streaminnc}. We go one step further. A length-four kernel gives
+\[ a_n = b + W_0 z_{n-3} + W_1 z_{n-2} + W_2 z_{n-1} + W_3 z_n , \]
+and only the last product involves the new row. The rest is summed in advance, which cuts the waiting work in these layers by another factor of four.
+
+\paragraph{Inception.} These layers pad in time, so rows near either end of a window differ from the same rows seen in the middle. With kernels of length three and five, the last three output rows depend on $x_n$. The first two rows of each window are also specific to that window. We keep partial sums for the newest rows, and compute the two left-edge rows once per window, long before it closes.
+
+\paragraph{LSTM.} The LSTM starts from a zero state at the first of 82 feature rows, so consecutive windows hold different states at the same row and the state cannot simply be carried over. We keep one state for each window that is still open. When a row becomes final, all 78 open states that have passed their left edge take one step. The input product $W_{ih}u_t$ is the same for all of them and is computed once. When tick $n$ arrives, the state for its window has already read up to row $n-3$, so three steps remain. Staggered recurrent states of this kind have been used before to limit memory in LSTM analysis \cite{zegers}.
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lrrr}\toprule
+Stage & Full & At the tick & Early \\\midrule
+Block 1 & 15{,}775 & 42 & \\
+Block 2 & 9{,}257 & 41 & \\
+Block 3 & 1{,}585 & 12 & 190\rlap{$^{*}$} \\
+Inception & 3{,}158 & 29 & 12 \\
+LSTM & 5{,}374 & 164 & 1{,}311 \\
+New window & --- & --- & 168 \\\midrule
+Total & 35{,}149 & 288 & 1{,}681 \\\bottomrule
+\end{tabular}
+\caption{Multiply-adds per tick, in thousands. $^{*}$All three convolutional blocks. The total work falls 18-fold and the work that waits for the tick falls 122-fold.}\label{tab:ops}
+\end{table}
+
+\section{Order of the early work}\label{sec:order}
+Early work is only useful if it is finished in time. After each answer the engine does two things in order. First it does the \emph{critical} part: the partial sums and the single LSTM step that tick $n+1$ will need, \CritMed\us{} at the median. Then it does the rest, \RestMed\us, taking the windows that close soonest first. The rest can be split into small pieces so that the caller can check the feed between them. If ticks arrive faster than the early work can be done, the engine completes what the next answer needs before giving it. Load can therefore cost time but never changes an answer.
+
+\section{Exactness}
+Floating-point addition is not associative, so moving work around can change the last bits. The full-window pass and the streaming pass in this engine share the same kernels and add terms in the same order, oldest row first. The outputs are then equal as bit patterns, not just close. We test this on all \Preds{} FI-2010 test windows with the weights released by the DeepLOB authors: \Differ{} windows differ. Accuracy is \AccA\%, matching the 75.35\% printed in their notebook. The test suite also checks the case where no early work is done, where a random amount is done, and random inputs.
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lrr}\toprule
+Engine & Median & 99th pct. \\\midrule
+pretick & \TickMed & \TickTail \\
+ONNX Runtime \OrtV & \OrtMed & \OrtTail \\
+Our kernels, full window & \FullMed & \FullTail \\
+PyTorch \TorchV & \PtMed & \PtTail \\\bottomrule
+\end{tabular}
+\caption{Time from tick to answer in \textmu s. One core of a cloud \Cpu, one tick at a time. All but pretick re-read the full window. Median run of three for our engine.}\label{tab:lat}
+\end{table}
+
+\section{Results}
+\paragraph{Latency.} Table~\ref{tab:lat} gives the time from handing over a row to having the three class scores. The full-window version built from our kernels runs at about the speed of ONNX Runtime, so the gain comes from the reordering and not from a weak baseline. Against ONNX Runtime the median falls by a factor of \VsOrt{} and the 99th percentile by \VsOrtTail.
+
+\paragraph{Load.} Figure~\ref{fig:load} replays rows at fixed intervals and measures from the scheduled arrival, so queueing counts. The full pass keeps up down to one row every \GapOkFull\us. The streaming engine keeps up down to \GapOk\us, about eleven thousand updates per second. Past that point the total early work no longer fits and a queue forms.
+
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{load.pdf}
+\caption{Median time from scheduled arrival to answer as the update rate rises.}\label{fig:load}\end{figure}
+
+\paragraph{Retrained weights.} The repository ships weights we trained ourselves on the first seven days of FI-2010 \cite{fi2010} (horizon 100, three epochs, selected on the last fifth of the training days). They reach \AccO\% accuracy and a macro-F1 of \FoneO{} on the three test days.
+
+\section{Related work}
+Continual inference networks \cite{cin} and StreamiNNC \cite{streaminnc} remove repeated work from convolutions over sliding windows, and TinyD\'ej\`aVu \cite{tiny} does so under tight memory limits. RESYNC \cite{resync}, evaluated on FI-2010, runs a slow network in the background and learns a small correction for rows that have arrived since. It applies to many architectures but its outputs are approximate. Our method is exact but written for one architecture.
+
+\section{Limits}
+The rows must not change once seen. FI-2010 is normalised with statistics from earlier days, which satisfies this. Normalising each window by its own mean and variance does not, and would make every row depend on the newest one. The same is true of layers that mix all time steps through a non-linearity, such as the temporal mixing in transformer and MLP models, so the gain here should not be expected for those. Timings come from a shared cloud machine, not from tuned trading hardware, and exclude the network and feed handler. FI-2010 has one row for every ten events. A faster answer does not make the prediction better, and nothing here shows that it can be traded at a profit.
+
+\section*{Availability and disclosure}
+Code, weights, logs and the live demo: \url{https://github.com/chisom-OOO/pretick}. An AI assistant (Claude) was used to write code and draft text. The author is responsible for the content.
+
+\begin{thebibliography}{9}\small\setlength\itemsep{0pt}
+\bibitem{deeplob} Z.~Zhang, S.~Zohren and S.~Roberts. DeepLOB: Deep convolutional neural networks for limit order books. \emph{IEEE Trans.\ Signal Processing}, 67(11):3001--3012, 2019. \href{https://doi.org/10.1109/TSP.2019.2907260}{doi:10.1109/TSP.2019.2907260}.
+\bibitem{fi2010} A.~Ntakaris, M.~Magris, J.~Kanniainen, M.~Gabbouj and A.~Iosifidis. Benchmark dataset for mid-price forecasting of limit order book data with machine learning methods. \emph{J.~Forecasting}, 37(8):852--866, 2018. \href{https://doi.org/10.1002/for.2543}{doi:10.1002/for.2543}.
+\bibitem{history} D.~Schaurecker, L.~B.~Strand, K.~O'Sullivan and R.~Jakob. Event history over scale: Compact transformers for low-latency limit order book forecasting. \href{https://arxiv.org/abs/2610.02917}{arXiv:2610.02917}, 2026.
+\bibitem{frontier} C.~E.~Hedges. The inference-compute frontier for limit order book prediction. \href{https://arxiv.org/abs/2606.25986}{arXiv:2606.25986}, 2026.
+\bibitem{resync} E.~Linna, H.~Dong and J.~Kanniainen. RESYNC: Residual latent-state synchronization for deadline-bound streaming inference. \href{https://arxiv.org/abs/2611.16523}{arXiv:2611.16523}, 2026.
+\bibitem{cin} L.~Hedegaard and A.~Iosifidis. Continual inference: A library for efficient online inference with deep neural networks in PyTorch. \href{https://arxiv.org/abs/2204.03418}{arXiv:2204.03418}, 2022.
+\bibitem{streaminnc} C.~Kechris, J.~Dan, J.~Miranda and D.~Atienza. Don't think it twice: Exploit shift invariance for efficient online streaming inference of CNNs. \emph{Proc.\ AAAI}, 39(17):17805--17813, 2025.
+\bibitem{tiny} Z.~Huang and E.~Baccelli. TinyD\'ej\`aVu: Smaller RAM and faster inference with neural networks on MCUs for sensor data streams. \href{https://arxiv.org/abs/2512.09786}{arXiv:2512.09786}, 2025.
+\bibitem{zegers} J.~Zegers and H.~Van~hamme. Analysis of memory in LSTM-RNNs for source separation. \href{https://arxiv.org/abs/2009.00551}{arXiv:2009.00551}, 2020.
+\end{thebibliography}
+\end{document}

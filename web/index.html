@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pretick: DeepLOB, ready before the tick</title>
+<meta name="claude:search" content="Live demo of pretick, a streaming engine for the DeepLOB order-book neural network. A moving heatmap of a stock order book in blue and coral with up, flat and down predictions beside it. Below, the fast engine races the usual full re-read in the browser, with a diagram of what needs the new tick and a latency table.">
+<meta name="description" content="A streaming engine for the DeepLOB order-book model. Same answer, bit for bit, about 100 times sooner.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%232447e0' d='M0 3h9v10H0z'/%3E%3Cpath fill='%23ff5647' d='M11 3h5v10h-5z'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Archivo;src:url(archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{--paper:#fbfcfe;--ink:#16205c;--blue:#2447e0;--coral:#ff5647;--over:#4a1a78;--soft:#6c749c;--rule:#d5daee;--wash:#eef1fb}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.55 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{width:min(1180px,100% - 2.5rem);margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:baseline;padding-block:1.4rem}
+header b{font-weight:800;font-stretch:125%;font-size:1.15rem;letter-spacing:-.02em}
+a{color:var(--blue);text-underline-offset:.2em}
+a:focus-visible,button:focus-visible{outline:3px solid var(--coral);outline-offset:3px}
+header nav a{margin-left:1.4rem}
+h1{font-weight:820;font-stretch:125%;font-size:clamp(2.1rem,5.6vw,4.5rem);line-height:1;letter-spacing:-.045em;margin:2.2rem 0 1.4rem;max-width:15ch;text-wrap:balance}
+h2{font-weight:780;font-stretch:118%;font-size:clamp(1.5rem,2.8vw,2.15rem);line-height:1.1;letter-spacing:-.03em;margin:0 0 .8rem;text-wrap:balance}
+p{max-width:64ch;margin:0 0 1rem}
+.lede{font-size:1.2rem;line-height:1.5}
+.stage{margin-top:2.4rem;border-block:2px solid var(--ink)}
+.stage canvas{display:block;width:100%;height:clamp(330px,46vw,520px)}
+.legend{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;padding-block:.8rem 0;color:var(--soft);font-size:.93rem}
+.legend i{display:inline-block;width:.85em;height:.85em;margin-right:.45em;vertical-align:-.06em}
+.legend button{margin-left:auto}
+button{font:600 .95rem Archivo,sans-serif;color:var(--ink);background:none;border:1.5px solid var(--ink);padding:.4rem .9rem;cursor:pointer}
+button:hover{background:var(--ink);color:var(--paper)}
+section{padding-top:clamp(3.5rem,8vw,6.5rem)}
+.race{position:relative;margin-top:1.6rem}
+.race canvas{display:block;width:100%;height:250px}
+.score{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:1rem 3.5rem;margin-top:1.4rem}
+.score dt{color:var(--soft);font-size:.95rem}
+.score dd{margin:0;font-weight:760;font-stretch:115%;font-size:1.7rem;letter-spacing:-.03em}
+.cone{overflow-x:auto;margin-top:1.8rem}
+.cone svg{display:block;width:100%;min-width:720px;height:auto}
+table{border-collapse:collapse;width:100%;max-width:860px;margin-top:1.4rem}
+th,td{text-align:right;padding:.6rem .4rem .6rem 1rem;border-bottom:1px solid var(--rule);font-weight:400}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{color:var(--soft);font-size:.93rem;border-color:var(--ink)}
+tr.us td{font-weight:720;color:var(--blue)}
+.tbl{overflow-x:auto}
+.note{color:var(--soft);font-size:.95rem}
+pre{background:var(--wash);padding:1.1rem 1.2rem;overflow-x:auto;font:400 .92rem/1.6 ui-monospace,Consolas,monospace;max-width:860px}
+footer{margin-top:6rem;border-top:2px solid var(--ink);padding-block:1.6rem 3rem;color:var(--soft);font-size:.95rem}
+@media(max-width:640px){.score{grid-template-columns:1fr}header nav a{margin-left:1rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><b>pretick</b><nav><a href="https://github.com/chisom-OOO/pretick">Code</a><a href="https://github.com/chisom-OOO/pretick/blob/main/paper/pretick.pdf">Paper</a></nav></header>
+<h1>Most of the answer is ready before the tick arrives</h1>
+<p class="lede">DeepLOB is a neural network that reads the last 100 updates of an order book and says where the price is heading. The usual code re-reads all 100 every time one new update comes in. This engine reads only the new one, and gives the same answer down to the last bit.</p>
+</div>
+
+<div class="stage"><canvas id="book" role="img" aria-label="Moving heatmap of an order book: buy orders in blue below the price, sell orders in coral above it, with the model's live prediction on the right"></canvas></div>
+<div class="wrap legend">
+<span><i style="background:var(--blue)"></i>Orders to buy</span><span><i style="background:var(--coral)"></i>Orders to sell</span><span>Darker means more shares. Real data from a Helsinki-listed stock, June 2010, sped up. The model never trained on these days.</span>
+<button id="pause" type="button">Pause</button>
+</div>
+
+<main class="wrap">
+<section>
+<h2>The same tick, slowed down 1,000 times</h2>
+<p>Both engines are running in your browser right now. When a tick lands, one starts from scratch. The other did its homework in the gap since the last tick, so it has almost nothing left to do.</p>
+<div class="race"><canvas id="race" role="img" aria-label="Two timelines around the moment a tick arrives, drawn from times measured in this browser"></canvas></div>
+<dl class="score">
+<div><dt>Sooner, on this device</dt><dd id="ratio">measuring</dd></div>
+<div><dt>Answers checked against each other</dt><dd id="checked">0</dd></div>
+<div><dt>Answers that differ</dt><dd id="differ">0</dd></div>
+</dl>
+</section>
+
+<section>
+<h2>Only the coral cells need the new tick</h2>
+<p>Each strip is one stage of the network and each cell is one moment in time, newest on the right. The blue cells can't be affected by an update that hasn't happened yet, so they're worked out in advance.</p>
+<div class="cone" id="cone"></div>
+<p class="note" style="margin-top:1.2rem">The last stage, an LSTM, is the hard part: every window starts it from zero, so its memory can't simply be carried over. The engine keeps one LSTM running for each of the next 78 windows and moves them all along together.</p>
+</section>
+
+<section>
+<h2>Time from tick to answer</h2>
+<p id="hw">One CPU core, one tick at a time, same weights.</p>
+<div class="tbl"><table id="table"><thead><tr><th>Engine</th><th>Typical</th><th>Slowest 1%</th><th>Times slower</th></tr></thead><tbody></tbody></table></div>
+<p class="note" style="margin-top:1rem">The gap work has to fit between ticks. Past that rate the engine still gives the right answer, but it starts to queue.</p>
+</section>
+
+<section>
+<h2>Use it</h2>
+<pre>pip install git+https://github.com/chisom-OOO/pretick
+
+from pretick import Engine
+engine = Engine(model.state_dict())     # any trained DeepLOB
+
+for row in feed:
+    scores = engine.tick(row)           # the answer
+    engine.prepare()                    # get ready for the next one</pre>
+<p style="margin-top:1.2rem">This builds on <a href="https://arxiv.org/abs/1808.03668">DeepLOB</a> by Zihao Zhang, Stefan Zohren and Stephen Roberts. If you use the engine, please cite their paper as well as this repository.</p>
+</section>
+</main>
+<footer><div class="wrap">Order-book data: <a href="https://doi.org/10.1002/for.2543">FI-2010</a>, Ntakaris et al., CC BY 4.0. The predictions are a benchmark result, not trading advice.</div></footer>
+<script>window.RESULTS=/*RESULTS*/{"cpu": "Intel Xeon at 2.3 GHz", "rows": [{"name": "pretick", "p50": 8.556, "p99": 27.47}, {"name": "ONNX Runtime, full window", "p50": 964.83, "p99": 1038.12}, {"name": "This engine, full window", "p50": 1029.536, "p99": 1264.519}, {"name": "PyTorch, full window", "p50": 2360.75, "p99": 3628.27}]}</script>
+<script src="app.js"></script>
+</body>
+</html>

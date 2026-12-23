@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel", "ziglang>=0.13"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pretick"
+version = "0.1.0"
+description = "DeepLOB for live order books: bit-identical answers, with 99% of the work done before the tick arrives"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Chisom Obidimalor" }]
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+dev = ["pytest", "torch", "onnx", "onnxruntime", "matplotlib"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
